@@ -27,6 +27,9 @@ const state = {
   tierkosten: [],
   tiererloese: [],
   users: [],
+  beitraege: [],
+  futtermittelbewegungen: [],
+  futtermittelAlle: [],
   betrieb: null,
   wetterDetail: null,
   map: null,
@@ -430,6 +433,9 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 
 async function showSection(name) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.section === name));
+  _aktiveSektion = name;
+  tabbarModusSetzen();
+  tabbarMarkieren();
   document.querySelectorAll('.app-section').forEach(s => s.classList.add('hidden'));
   document.getElementById('section-' + name).classList.remove('hidden');
 
@@ -444,6 +450,191 @@ async function showSection(name) {
 }
 
 // ============================================================================
+// OBERFLÄCHE V2 (umschaltbar je Gerät in Einstellungen -> Darstellung)
+// Glas-Leiste unten, alle Bereiche als große Knöpfe auf der Startseite und "Erfassen"
+// für die häufigsten Eingaben (Design wie in der Keilhof-App). Leitgedanke: groß,
+// eindeutig, nichts versteckt - jeder Knopf hat Symbol und Text.
+// ============================================================================
+const TABBAR_FEST = ['dashboard', 'flaechen', 'vieh'];   // direkt in der Leiste
+const TABBAR_KURZ = { dashboard: 'Start', flaechen: 'Flächen', vieh: 'Vieh' };
+let _aktiveSektion = 'dashboard';
+
+// Ohne gespeicherte Wahl gilt V2; wer "Klassisch" wählt, behält das Menü links.
+function oberflaecheV2() {
+  try { return localStorage.getItem('hof_oberflaeche') !== 'v1'; } catch (e) { return true; }
+}
+
+const _titelKlassisch = {};
+function oberflaecheTitelSetzen(v2) {
+  const V2 = { titelDashboard: `<i data-lucide="house" class="w-6 h-6 text-green-700"></i> Start` };
+  Object.keys(V2).forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!(id in _titelKlassisch)) _titelKlassisch[id] = el.innerHTML;
+    el.innerHTML = v2 ? V2[id] : _titelKlassisch[id];
+  });
+  lucide.createIcons();
+}
+
+function tabbarModusSetzen() {
+  const angemeldet = !document.getElementById('appShell').classList.contains('hidden');
+  const an = angemeldet && oberflaecheV2();
+  const vorher = document.body.classList.contains('mit-tabbar');
+  document.body.classList.toggle('mit-tabbar', an);
+  if (an !== vorher || !Object.keys(_titelKlassisch).length) oberflaecheTitelSetzen(an);
+  if (!an) tabSheetSchliessen();
+}
+
+// Icon eines Menüpunkts aus dem Seitenmenü übernehmen (gleiche Symbole wie dort)
+function navIconHtml(section) {
+  if (section === 'dashboard') return '<i data-lucide="house"></i>';
+  const btn = document.querySelector(`#mainNav .nav-btn[data-section="${section}"]`);
+  const svg = btn && btn.querySelector('svg');
+  return svg ? svg.outerHTML : '';
+}
+function navBereiche() {
+  return [...document.querySelectorAll('#mainNav .nav-btn')].map(b => ({ section: b.dataset.section, text: b.dataset.section === 'dashboard' ? 'Start' : b.textContent.trim() }));
+}
+
+function bereichOeffnen(section) {
+  tabSheetSchliessen();
+  showSection(section);
+  document.querySelector('main').scrollTo({ top: 0 });
+}
+
+function tabbarAufbauen() {
+  const leiste = document.getElementById('tabbarLeiste');
+  const fest = TABBAR_FEST.filter(s => document.querySelector(`#mainNav .nav-btn[data-section="${s}"]`));
+  const knopf = s => `<button type="button" class="tab-knopf" data-tab="${s}">${navIconHtml(s)}<span>${TABBAR_KURZ[s]}</span></button>`;
+  leiste.innerHTML = [
+    ...fest.slice(0, 2).map(knopf),
+    `<button type="button" class="tab-knopf tab-erfassen" id="tabPlus"><span class="plus-kreis"><i data-lucide="plus"></i></span><span>Erfassen</span></button>`,
+    ...fest.slice(2).map(knopf),
+    `<button type="button" class="tab-knopf" data-tab="bereiche"><i data-lucide="layout-grid"></i><span>Bereiche</span></button>`,
+  ].join('');
+
+  // Startseite: alle Bereiche als große Knöpfe
+  const start = document.getElementById('bereicheStart');
+  start.innerHTML = navBereiche().filter(b => b.section !== 'dashboard').map(b => `
+    <button type="button" class="bereich-knopf" data-section="${b.section}">
+      <span class="bk-icon">${navIconHtml(b.section)}</span><span>${b.text}</span></button>`).join('');
+  start.querySelectorAll('.bereich-knopf').forEach(k => k.addEventListener('click', () => bereichOeffnen(k.dataset.section)));
+
+  lucide.createIcons();
+  leiste.querySelectorAll('.tab-knopf[data-tab]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'bereiche') tabSheetUmschalten('bereiche');
+    else bereichOeffnen(b.dataset.tab);
+  }));
+  document.getElementById('tabPlus').addEventListener('click', () => tabSheetUmschalten('plus'));
+  document.getElementById('tabSheetBackdrop').addEventListener('click', tabSheetSchliessen);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') tabSheetSchliessen(); });
+}
+
+function tabbarMarkieren() {
+  const inLeiste = TABBAR_FEST.includes(_aktiveSektion);
+  document.querySelectorAll('#tabbarLeiste .tab-knopf[data-tab]').forEach(b => b.classList.toggle('aktiv',
+    b.dataset.tab === _aktiveSektion || (b.dataset.tab === 'bereiche' && !inLeiste)));
+}
+
+// Schnellerfassung: öffnet den Bereich und dann dessen bestehendes Formular - so
+// gelten dieselben Abläufe wie beim Tippen im Bereich selbst.
+function schnellErfassenEintraege() {
+  return [
+    { gruppe: 'Vieh', items: [
+      { icon: '🐄', text: 'Neues Tier', section: 'vieh', klick: 'btnNeuesTier' },
+      { icon: '🧾', text: 'Kosten für mehrere Tiere', section: 'vieh', klick: 'btnSammelkosten' },
+      { icon: '🎁', text: 'Beitrag für mehrere Tiere', section: 'vieh', klick: 'btnSammelbeitrag' },
+    ] },
+    { gruppe: 'Betrieb', items: [
+      { icon: '🗺️', text: 'Neue Fläche', section: 'flaechen', klick: 'btnNeueFlaeche' },
+      { icon: '🚜', text: 'Neue Maschine', section: 'fuhrpark', klick: 'btnNeueMaschine' },
+      { icon: '🌾', text: 'Neues Futtermittel', section: 'futtermittel', klick: 'btnNeuesFuttermittel' },
+    ] },
+    { gruppe: 'Geld', items: [
+      { icon: '💸', text: 'Ausgabe', section: 'finanzen', klick: 'btnNeueAllgemeineKosten' },
+      { icon: '💶', text: 'Beitrag / Förderung', section: 'finanzen', klick: 'btnNeuerBeitrag' },
+      { icon: '🛒', text: 'Verkauf', section: 'finanzen', klick: 'btnNeueErntevermarktung' },
+    ] },
+  ];
+}
+
+function tabSheetUmschalten(art) {
+  const sheet = document.getElementById('tabSheet');
+  if (sheet.classList.contains('offen') && sheet.dataset.art === art) { tabSheetSchliessen(); return; }
+  sheet.dataset.art = art;
+  const schliessen = `<button type="button" class="sheet-schliessen" id="tabSheetZu"><i data-lucide="x"></i> Schließen</button>`;
+  if (art === 'plus') {
+    sheet.innerHTML = `<div class="sheet-frage">Was möchtest du eintragen?</div>` + schnellErfassenEintraege().map(g => `
+      <div class="sheet-titel">${g.gruppe}</div>
+      <div class="sheet-gitter">${g.items.map(i => `
+        <button type="button" class="sheet-kachel" data-section="${i.section}" data-klick="${i.klick}">
+          <span class="sk-icon">${i.icon}</span><span>${i.text}</span></button>`).join('')}
+      </div>`).join('') + schliessen;
+    sheet.querySelectorAll('.sheet-kachel').forEach(k => k.addEventListener('click', async () => {
+      tabSheetSchliessen();
+      await showSection(k.dataset.section);
+      const ziel = document.getElementById(k.dataset.klick);
+      if (ziel) ziel.click();
+    }));
+  } else {
+    sheet.innerHTML = `<div class="sheet-frage">Wohin möchtest du?</div>
+      <div class="sheet-gitter">${navBereiche().map(b => `
+        <button type="button" class="sheet-kachel${b.section === _aktiveSektion ? ' aktiv' : ''}" data-section="${b.section}">
+          ${navIconHtml(b.section)}<span>${b.text}</span></button>`).join('')}
+      </div>` + schliessen;
+    sheet.querySelectorAll('.sheet-kachel').forEach(k => k.addEventListener('click', () => bereichOeffnen(k.dataset.section)));
+  }
+  lucide.createIcons();
+  document.getElementById('tabSheetZu').addEventListener('click', tabSheetSchliessen);
+  sheet.scrollTop = 0;
+  sheet.classList.add('offen');
+  document.getElementById('tabSheetBackdrop').classList.add('offen');
+  document.getElementById('tabPlus').classList.toggle('offen', art === 'plus');
+}
+
+function tabSheetSchliessen() {
+  document.getElementById('tabSheet').classList.remove('offen');
+  document.getElementById('tabSheetBackdrop').classList.remove('offen');
+  const plus = document.getElementById('tabPlus');
+  if (plus) plus.classList.remove('offen');
+}
+
+// Schriftgröße je Gerät: "Groß" vergrößert die ganze App um ~12 %
+function schriftAnwenden() {
+  let wahl = 'normal';
+  try { wahl = localStorage.getItem('hof_schrift') || 'normal'; } catch (e) {}
+  document.documentElement.classList.toggle('schrift-gross', wahl === 'gross');
+  document.querySelectorAll('.schrift-btn').forEach(b => {
+    const an = b.dataset.schrift === wahl;
+    b.classList.toggle('border-green-700', an); b.classList.toggle('bg-green-50', an); b.classList.toggle('text-green-800', an);
+    b.classList.toggle('border-gray-200', !an);
+  });
+}
+
+function oberflaecheKnoepfeMarkieren() {
+  const wahl = oberflaecheV2() ? 'v2' : 'v1';
+  document.querySelectorAll('.oberflaeche-btn').forEach(b => {
+    const an = b.dataset.oberflaeche === wahl;
+    b.classList.toggle('border-green-700', an); b.classList.toggle('bg-green-50', an); b.classList.toggle('text-green-800', an);
+    b.classList.toggle('border-gray-200', !an);
+  });
+}
+
+schriftAnwenden();
+oberflaecheKnoepfeMarkieren();
+document.querySelectorAll('.oberflaeche-btn').forEach(b => b.addEventListener('click', () => {
+  try { localStorage.setItem('hof_oberflaeche', b.dataset.oberflaeche); } catch (e) {}
+  oberflaecheKnoepfeMarkieren();
+  tabbarModusSetzen();
+  tabbarMarkieren();
+  toast(b.dataset.oberflaeche === 'v2' ? 'Oberfläche V2 ist eingeschaltet.' : 'Klassische Oberfläche ist eingeschaltet.');
+}));
+document.querySelectorAll('.schrift-btn').forEach(b => b.addEventListener('click', () => {
+  try { localStorage.setItem('hof_schrift', b.dataset.schrift); } catch (e) {}
+  schriftAnwenden();
+}));
+
+// ============================================================================
 // AUTH / BOOTSTRAP
 window.addEventListener('DOMContentLoaded', () => {
   // Wandelt alle statisch im HTML vorhandenen <i data-lucide="..."> Platzhalter (Login-
@@ -451,6 +642,7 @@ window.addEventListener('DOMContentLoaded', () => {
   // Dynamisch nachgeladene Inhalte (z.B. Dashboard-Kacheln) rufen das nach dem eigenen
   // Rendern jeweils selbst nochmal auf.
   lucide.createIcons();
+  tabbarAufbauen();
 
   Auth.init(onSignedIn, onSignedOut);
 
@@ -542,11 +734,13 @@ async function refreshSidebarAktiveNutzer() {
       ping: { action: 'activity.ping' },
       nutzer: { action: 'dashboard.userActivity' }
     });
-    const el = document.getElementById('sidebarAktiveNutzer');
-    el.innerHTML = nutzer.map(u => u.aktivJetzt
+    const html = nutzer.map(u => u.aktivJetzt
       ? `<div><span class="text-green-500">●</span> ${u.name} <span class="text-gray-400">aktiv</span></div>`
       : `<div>${u.name} — ${zeitSeit(u.lastSeen)}</div>`
     ).join('');
+    // Seitenmenü (klassisch) und Startseite (V2, dort gibt es kein Seitenmenü)
+    document.getElementById('sidebarAktiveNutzer').innerHTML = html;
+    document.getElementById('startAktiveNutzer').innerHTML = html;
   } catch (e) { /* still fine */ }
 }
 
@@ -2619,6 +2813,7 @@ async function loadViehSection() {
 
   document.getElementById('btnNeuesTier').onclick = () => openTierModal();
   document.getElementById('btnSammelkosten').onclick = () => openSammelkostenModal();
+  document.getElementById('btnSammelbeitrag').onclick = () => openSammelbeitragModal();
   document.getElementById('btnExportBestandsregister').onclick = () => exportBestandsregisterCsv();
 }
 
@@ -2682,7 +2877,10 @@ function deckungsbeitragFuerTier(tierId) {
   return erloese - kosten;
 }
 
-const TIERKOSTEN_KATEGORIEN = ['Kauf', 'Tierarzt', 'Transport', 'Futter', 'Besamung', 'Sonstiges'];
+// Futterkosten gehören NICHT zu den Tieren, sondern in den Bereich Futtermittel (Zukauf)
+const TIERKOSTEN_KATEGORIEN = ['Kauf', 'Tierarzt', 'Transport', 'Besamung', 'Sonstiges'];
+// "Beitrag" = Förderung für ein Tier (z.B. Tierprämie) - zählt in den Finanzen bei den Beiträgen
+const TIERERLOES_ARTEN = ['Verkauf', 'Schlachtung', 'Beitrag'];
 
 // Gesamtkosten (z.B. Tiertransport, Impfung des ganzen Bestands) gleichmäßig auf die
 // gewählten Tiere verteilen - je Tier entsteht ein normaler Kosteneintrag. Verteilung in
@@ -2695,20 +2893,27 @@ function verteileBetragInCent(gesamtEuro, anzahl) {
   return Array.from({ length: anzahl }, (_, i) => (basis + (i < rest ? 1 : 0)) / 100);
 }
 
-function openSammelkostenModal() {
+function openSammelkostenModal() { openSammelModal('kosten'); }
+function openSammelbeitragModal() { openSammelModal('beitrag'); }
+
+// Gesamtbetrag gleichmäßig auf gewählte Tiere verteilen - als Kosten (Tierkosten) oder als
+// Beitrag (Tiererlös mit Art "Beitrag", z.B. 480 € für 4 Tiere = je 120 €).
+function openSammelModal(modus) {
+  const istBeitrag = modus === 'beitrag';
   const tiere = (state.tiere || []).filter(t => t.Status === 'Lebend')
     .sort((a, b) => String(a.Name || a.Ohrmarke || '').localeCompare(String(b.Name || b.Ohrmarke || ''), 'de'));
   if (!tiere.length) { toast('Keine Tiere im aktiven Bestand.', true); return; }
 
   openFormModal({
-    title: 'Sammelkosten auf Tiere aufteilen',
+    title: istBeitrag ? 'Beitrag auf Tiere aufteilen' : 'Sammelkosten auf Tiere aufteilen',
     fields: [
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
-      { key: 'Kategorie', label: 'Kategorie', type: 'select', options: TIERKOSTEN_KATEGORIEN.filter(k => k !== 'Kauf') },
+      ...(istBeitrag ? [] : [{ key: 'Kategorie', label: 'Kategorie', type: 'select', options: TIERKOSTEN_KATEGORIEN.filter(k => k !== 'Kauf') }]),
       { key: 'Gesamtbetrag', label: 'Gesamtbetrag (€)', type: 'number', step: '0.01', required: true },
-      { key: 'Beschreibung', label: 'Beschreibung (z.B. Impfung, Transport zum Schlachthof)' },
-      { key: 'Beleg', label: 'Beleg-Foto/PDF (wird bei jedem Tier hinterlegt)', type: 'file', accept: 'image/*,.pdf' }
+      { key: 'Beschreibung', label: istBeitrag ? 'Beschreibung (z.B. Tierprämie 2026)' : 'Beschreibung (z.B. Impfung, Transport zum Schlachthof)' },
+      ...(istBeitrag ? [] : [{ key: 'Beleg', label: 'Beleg-Foto/PDF (wird bei jedem Tier hinterlegt)', type: 'file', accept: 'image/*,.pdf' }])
     ],
+    initial: { Datum: new Date().toLocaleDateString('sv-SE') },
     onSubmit: async (values) => {
       const ids = tiere.filter(t => values['tier_' + t.ID]).map(t => t.ID);
       if (!ids.length) throw new Error('Bitte mindestens ein Tier auswählen.');
@@ -2720,13 +2925,20 @@ function openSammelkostenModal() {
       const beschreibung = `${values.Beschreibung ? values.Beschreibung + ' ' : ''}(Sammelbuchung ${euro(values.Gesamtbetrag)} auf ${ids.length} Tiere)`;
 
       for (let i = 0; i < ids.length; i++) {
-        const saved = await safeCall('tierkosten.create', {
-          TierID: ids[i], Datum: values.Datum, Kategorie: values.Kategorie,
-          Betrag: betraege[i], Beschreibung: beschreibung, BelegURL: belegURL
-        });
-        cacheUpsert('tierkosten.list', saved);
+        if (istBeitrag) {
+          const saved = await safeCall('tiererloese.create', {
+            TierID: ids[i], Datum: values.Datum, Art: 'Beitrag', Betrag: betraege[i], Beschreibung: beschreibung
+          });
+          cacheUpsert('tiererloese.list', saved);
+        } else {
+          const saved = await safeCall('tierkosten.create', {
+            TierID: ids[i], Datum: values.Datum, Kategorie: values.Kategorie,
+            Betrag: betraege[i], Beschreibung: beschreibung, BelegURL: belegURL
+          });
+          cacheUpsert('tierkosten.list', saved);
+        }
       }
-      toast(`Kosten auf ${ids.length} Tiere aufgeteilt.`);
+      toast(`${istBeitrag ? 'Beitrag' : 'Kosten'} auf ${ids.length} Tiere aufgeteilt.`);
       await loadViehSection();
     }
   });
@@ -2901,13 +3113,15 @@ function openTierBuchungenDetail(tier) {
       title: 'Erlös erfassen',
       fields: [
         { key: 'Datum', label: 'Datum', type: 'date', required: true },
-        { key: 'Art', label: 'Art', type: 'select', options: ['Verkauf', 'Schlachtung'] },
+        { key: 'Art', label: 'Art', type: 'select', options: TIERERLOES_ARTEN },
         { key: 'Betrag', label: 'Betrag (€)', type: 'number', step: '0.01', required: true },
         { key: 'Beschreibung', label: 'Beschreibung' }
       ],
       onSubmit: async (values) => {
         const saved = await safeCall('tiererloese.create', { TierID: tier.ID, ...values }, 'Erlös erfasst.');
         cacheUpsert('tiererloese.list', saved);
+        // Ein Beitrag ist kein Ausgang - das Tier bleibt im aktiven Bestand
+        if (values.Art === 'Beitrag') { await reload(); await loadViehSection(); return; }
         // Verkauf/Schlachtung ist der Ausgang des Tieres - Status wird passend gesetzt,
         // damit das Tier automatisch aus dem aktiven Bestand ins Register wandert.
         const tierSaved = await safeCall('tiere.update', {
@@ -2984,6 +3198,7 @@ async function loadFuttermittelSection() {
       ${f.MindestBestand ? `<div class="text-xs text-gray-400">Mindestbestand: ${f.MindestBestand} ${f.Einheit || ''}</div>` : ''}
       ${verbrauch > 0 ? `<div class="text-xs text-gray-400">Ø ${verbrauch.toFixed(1)} ${f.Einheit || ''}/Tag (30 Tage)</div>` : ''}
       <div class="flex gap-2 flex-wrap pt-2 border-t">
+        <button data-id="${f.ID}" class="btn-futter-zukauf text-xs bg-green-100 text-green-800 hover:bg-green-200 px-2 py-1 rounded">🛒 Zukauf</button>
         <button data-id="${f.ID}" class="btn-futter-buchen text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">📉 Verbrauch/Verkauf</button>
         <button data-id="${f.ID}" class="btn-futter-verlauf text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">📜 Verlauf</button>
         <button data-id="${f.ID}" class="btn-futter-edit text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">Bearbeiten</button>
@@ -2992,6 +3207,9 @@ async function loadFuttermittelSection() {
     </div>`;
   }).join('') || '<p class="text-gray-400">Noch kein Futtermittel-Bestand.</p>';
 
+  grid.querySelectorAll('.btn-futter-zukauf').forEach(b => {
+    b.onclick = () => openFuttermittelZukaufModal(state.futtermittel.find(f => f.ID === b.dataset.id));
+  });
   grid.querySelectorAll('.btn-futter-buchen').forEach(b => {
     b.onclick = () => openFuttermittelBewegungModal(state.futtermittel.find(f => f.ID === b.dataset.id));
   });
@@ -3053,6 +3271,38 @@ function openFuttermittelBewegungModal(bestand) {
       await safeCall('futtermittelbewegungen.create', { FuttermittelID: bestand.ID, ...values }, 'Bewegung erfasst.');
       invalidateCache('futtermittelbewegungen.list');
       const saved = await safeCall('futtermittel.update', { id: bestand.ID, BestandAktuell: Number(bestand.BestandAktuell || 0) + delta });
+      cacheUpsert('futtermittel.list', saved);
+      await loadFuttermittelSection();
+    }
+  });
+}
+
+// Zukauf (z.B. Kraftfutter): erhöht den Bestand UND erfasst die Kosten in einem Schritt.
+// Die Kosten gehören zum Futtermittel (Finanzen: Balken "Futtermittelkosten"), nicht zu
+// einzelnen Tieren.
+const FUTTER_ZUKAUF = 'Zugang (Zukauf)';
+
+function openFuttermittelZukaufModal(bestand) {
+  openFormModal({
+    title: `Zukauf: ${bestand.Bezeichnung}`,
+    fields: [
+      { key: 'Datum', label: 'Datum', type: 'date', required: true },
+      { key: 'Menge', label: `Menge (${bestand.Einheit || ''})`, type: 'number', step: '0.1', required: true },
+      { key: 'Betrag', label: 'Kosten gesamt (€)', type: 'number', step: '0.01', required: true },
+      { key: 'Notiz', label: 'Notiz (z.B. Lieferant)' },
+      { key: 'Beleg', label: 'Beleg-Foto/PDF', type: 'file', accept: 'image/*,.pdf' }
+    ],
+    initial: { Datum: new Date().toLocaleDateString('sv-SE') },
+    onSubmit: async (values) => {
+      if (!(Number(values.Menge) > 0)) throw new Error('Bitte eine Menge größer 0 eingeben.');
+      let belegURL = '';
+      if (values.Beleg) { const up = await Api.uploadFile(values.Beleg, 'futter'); belegURL = up.url; }
+      await safeCall('futtermittelbewegungen.create', {
+        FuttermittelID: bestand.ID, Datum: values.Datum, Typ: FUTTER_ZUKAUF,
+        Menge: values.Menge, Betrag: values.Betrag, BelegURL: belegURL, Notiz: values.Notiz
+      }, 'Zukauf erfasst.');
+      invalidateCache('futtermittelbewegungen.list');
+      const saved = await safeCall('futtermittel.update', { id: bestand.ID, BestandAktuell: Number(bestand.BestandAktuell || 0) + Number(values.Menge) });
       cacheUpsert('futtermittel.list', saved);
       await loadFuttermittelSection();
     }
@@ -3121,7 +3371,9 @@ function openFuttermittelVerlauf(bestand) {
           { label: 'Datum', format: r => fmtDate(r.Datum) },
           { key: 'Typ', label: 'Typ' },
           { label: 'Menge', format: r => `${r.Menge} ${bestand.Einheit || ''}` },
-          { key: 'Notiz', label: 'Notiz' }
+          { label: 'Kosten', format: r => r.Typ === FUTTER_ZUKAUF && r.Betrag !== '' ? euro(r.Betrag) : '' },
+          { key: 'Notiz', label: 'Notiz' },
+          { label: 'Beleg', format: r => r.BelegURL ? `<a href="${r.BelegURL}" target="_blank" class="text-blue-600 underline">Öffnen</a>` : '' }
         ],
         bewegungen,
         {
@@ -3149,8 +3401,9 @@ function openFuttermittelBewegungBearbeitenModal(bestand, initial, reload) {
     title: 'Bewegung bearbeiten',
     fields: [
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
-      { key: 'Typ', label: 'Typ', type: 'select', options: ['Verfüttert', 'Verkauft', 'Verlust', 'Zugang (Manuell)', 'Zugang (Ernte)'], required: true },
+      { key: 'Typ', label: 'Typ', type: 'select', options: ['Verfüttert', 'Verkauft', 'Verlust', 'Zugang (Manuell)', 'Zugang (Ernte)', FUTTER_ZUKAUF], required: true },
       { key: 'Menge', label: `Menge (${bestand.Einheit || ''})`, type: 'number', step: '0.1', required: true },
+      { key: 'Betrag', label: 'Kosten (€, nur bei Zukauf)', type: 'number', step: '0.01' },
       { key: 'Notiz', label: 'Notiz' }
     ],
     initial,
@@ -3765,12 +4018,15 @@ function jahrVon(datum) {
 }
 
 async function loadFinanzenSection() {
-  const { maschinenkosten, tierkosten, tiererloese, allgemeinekosten, erntevermarktung, maschinen, tiere } = await cachedBatch({
+  const { maschinenkosten, tierkosten, tiererloese, allgemeinekosten, erntevermarktung, beitraege, futtermittelbewegungen, futtermittel, maschinen, tiere } = await cachedBatch({
     maschinenkosten: { action: 'maschinenkosten.list' },
     tierkosten: { action: 'tierkosten.list' },
     tiererloese: { action: 'tiererloese.list' },
     allgemeinekosten: { action: 'allgemeinekosten.list' },
     erntevermarktung: { action: 'erntevermarktung.list' },
+    beitraege: { action: 'beitraege.list' },
+    futtermittelbewegungen: { action: 'futtermittelbewegungen.list' },
+    futtermittel: { action: 'futtermittel.list' },
     maschinen: { action: 'maschinen.list' },
     tiere: { action: 'tiere.list' }
   });
@@ -3779,6 +4035,10 @@ async function loadFinanzenSection() {
   state.tiererloese = tiererloese;
   state.allgemeinekosten = allgemeinekosten;
   state.erntevermarktung = erntevermarktung;
+  state.beitraege = beitraege;
+  state.futtermittelbewegungen = futtermittelbewegungen;
+  state.futtermittelAlle = futtermittel;
+  state.futtermittel = futtermittel.filter(f => f.Aktiv !== false);
   state.maschinen = maschinen;
   state.tiere = tiere;
 
@@ -3791,6 +4051,7 @@ async function loadFinanzenSection() {
   document.getElementById('erntevermarktungKategorieFilter').onchange = renderFinanzen;
 
   document.getElementById('btnNeueAllgemeineKosten').onclick = () => openAllgemeineKostenModal();
+  document.getElementById('btnNeuerBeitrag').onclick = () => openBeitragModal();
   document.getElementById('btnNeueErntevermarktung').onclick = () => openErntevermarktungModal();
 }
 
@@ -3823,13 +4084,20 @@ function renderFinanzen() {
   const tierErloeseJahr = state.tiererloese.filter(inJahr);
   const allgemeineKostenJahr = state.allgemeinekosten.filter(inJahr);
   const erntevermarktungJahr = state.erntevermarktung.filter(inJahr);
+  const futterkostenJahr = state.futtermittelbewegungen.filter(b => b.Typ === FUTTER_ZUKAUF).filter(inJahr);
+  // Beiträge: allgemeine (Betriebsprämie, Grünlandbeitrag ...) plus die auf Tiere verteilten
+  // (Tiererlös mit Art "Beitrag") - Letztere zählen NICHT zusätzlich bei den Tiererlösen.
+  const tierBeitraegeJahr = tierErloeseJahr.filter(e => e.Art === 'Beitrag');
+  const tierErloeseOhneBeitrag = tierErloeseJahr.filter(e => e.Art !== 'Beitrag');
+  const beitraegeJahr = state.beitraege.filter(inJahr);
+  const beitraegeSumme = sum(beitraegeJahr) + sum(tierBeitraegeJahr);
 
   const anschaffungSumme = mitAnschaffung
     ? state.maschinen.filter(m => jahrVon(m.Anschaffungsdatum) === jahr).reduce((s, m) => s + Number(m.Anschaffungspreis || 0), 0)
     : 0;
 
-  const kostenGesamt = sum(maschinenKostenJahr) + sum(tierKostenJahr) + sum(allgemeineKostenJahr) + anschaffungSumme;
-  const erloeseGesamt = sum(tierErloeseJahr) + sum(erntevermarktungJahr, 'Erloes');
+  const kostenGesamt = sum(maschinenKostenJahr) + sum(tierKostenJahr) + sum(allgemeineKostenJahr) + sum(futterkostenJahr) + anschaffungSumme;
+  const erloeseGesamt = sum(tierErloeseOhneBeitrag) + sum(erntevermarktungJahr, 'Erloes') + beitraegeSumme;
 
   document.getElementById('finanzenCards').innerHTML = `
     <div class="bg-white rounded-xl shadow p-4"><div class="text-gray-500 text-sm">Kosten ${jahr}${mitAnschaffung ? ' (inkl. Anschaffungen)' : ''}</div><div class="text-xl font-bold text-red-700">${euro(kostenGesamt)}</div></div>
@@ -3839,10 +4107,12 @@ function renderFinanzen() {
   const bars = [
     ['Maschinenkosten', sum(maschinenKostenJahr), 'bg-red-500', 'maschinenkosten'],
     ['Tierkosten', sum(tierKostenJahr), 'bg-red-400', 'tierkosten'],
-    ['Allgemeine Kosten', sum(allgemeineKostenJahr), 'bg-red-300', 'allgemeinekosten']
+    ['Futtermittelkosten', sum(futterkostenJahr), 'bg-red-300', 'futtermittelkosten'],
+    ['Allgemeine Kosten', sum(allgemeineKostenJahr), 'bg-red-200', 'allgemeinekosten']
   ];
   if (mitAnschaffung) bars.push(['Maschinen-Anschaffungen', anschaffungSumme, 'bg-red-700', 'anschaffungen']);
-  bars.push(['Tiererlöse', sum(tierErloeseJahr), 'bg-green-500', 'tiererloese']);
+  bars.push(['Tiererlöse', sum(tierErloeseOhneBeitrag), 'bg-green-500', 'tiererloese']);
+  bars.push(['Beiträge', beitraegeSumme, 'bg-emerald-500', 'beitraege']);
   bars.push(['Erntevermarktung', sum(erntevermarktungJahr, 'Erloes'), 'bg-green-400', 'erntevermarktung']);
 
   const max = Math.max(...bars.map(b => b[1]), 1);
@@ -3877,6 +4147,17 @@ function renderFinanzen() {
     {
       onEdit: (row) => openAllgemeinekostenBearbeitenModal(row, async () => await loadFinanzenSection()),
       onDelete: async (row) => { await safeCall('allgemeinekosten.delete', { id: row.ID }, 'Gelöscht.'); cacheRemove('allgemeinekosten.list', row.ID); await loadFinanzenSection(); }
+    });
+
+  renderTable(document.getElementById('beitraegeTable'),
+    [
+      { label: 'Datum', format: r => fmtDate(r.Datum) }, { key: 'Kategorie', label: 'Kategorie' },
+      { label: 'Betrag', format: r => euro(r.Betrag) }, { key: 'Beschreibung', label: 'Beschreibung' }
+    ],
+    [...state.beitraege].sort((a, b) => new Date(b.Datum) - new Date(a.Datum)),
+    {
+      onEdit: (row) => openBeitragModal(row, async () => await loadFinanzenSection()),
+      onDelete: async (row) => { await safeCall('beitraege.delete', { id: row.ID }, 'Gelöscht.'); cacheRemove('beitraege.list', row.ID); await loadFinanzenSection(); }
     });
 
   const kategorieFilter = document.getElementById('erntevermarktungKategorieFilter').value;
@@ -3927,7 +4208,8 @@ function openTierkostenBearbeitenModal(initial, reload) {
     title: 'Tierkosten bearbeiten',
     fields: [
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
-      { key: 'Kategorie', label: 'Kategorie', type: 'select', options: TIERKOSTEN_KATEGORIEN },
+      // Alte Einträge mit inzwischen entfernter Kategorie (z.B. "Futter") behalten sie beim Speichern
+      { key: 'Kategorie', label: 'Kategorie', type: 'select', options: TIERKOSTEN_KATEGORIEN.includes(initial.Kategorie) || !initial.Kategorie ? TIERKOSTEN_KATEGORIEN : [...TIERKOSTEN_KATEGORIEN, initial.Kategorie] },
       { key: 'Betrag', label: 'Betrag (€)', type: 'number', step: '0.01', required: true },
       { key: 'Beschreibung', label: 'Beschreibung' }
     ],
@@ -3951,7 +4233,7 @@ function openTiererloeseBearbeitenModal(initial, reload) {
     title: 'Tiererlös bearbeiten',
     fields: [
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
-      { key: 'Art', label: 'Art', type: 'select', options: ['Verkauf', 'Schlachtung'] },
+      { key: 'Art', label: 'Art', type: 'select', options: TIERERLOES_ARTEN },
       { key: 'Betrag', label: 'Betrag (€)', type: 'number', step: '0.01', required: true },
       { key: 'Beschreibung', label: 'Beschreibung' }
     ],
@@ -4068,13 +4350,38 @@ function openFinanzenBarDetail(kategorie) {
       bearbeiten: openAllgemeinekostenBearbeitenModal
     },
     tiererloese: {
-      titel: 'Tiererlöse', liste: () => state.tiererloese.filter(inJahr),
+      titel: 'Tiererlöse', liste: () => state.tiererloese.filter(inJahr).filter(e => e.Art !== 'Beitrag'),
       spalten: [
         { label: 'Datum', format: r => fmtDate(r.Datum) },
         { label: 'Tier', format: r => { const t = state.tiere.find(x => x.ID === r.TierID); return t ? (t.Name || t.Ohrmarke) : '-'; } },
         { key: 'Art', label: 'Art' }, { label: 'Betrag', format: r => euro(r.Betrag) }, { key: 'Beschreibung', label: 'Beschreibung' }
       ],
       bearbeiten: openTiererloeseBearbeitenModal
+    },
+    futtermittelkosten: {
+      titel: 'Futtermittelkosten (Zukäufe)', liste: () => state.futtermittelbewegungen.filter(b => b.Typ === FUTTER_ZUKAUF).filter(inJahr),
+      spalten: [
+        { label: 'Datum', format: r => fmtDate(r.Datum) },
+        { label: 'Futtermittel', format: r => (state.futtermittelAlle.find(f => f.ID === r.FuttermittelID) || {}).Bezeichnung || '-' },
+        { label: 'Menge', format: r => { const f = state.futtermittelAlle.find(x => x.ID === r.FuttermittelID) || {}; return `${r.Menge} ${f.Einheit || ''}`; } },
+        { label: 'Kosten', format: r => euro(r.Betrag) }, { key: 'Notiz', label: 'Notiz' },
+        { label: 'Beleg', format: r => r.BelegURL ? `<a href="${r.BelegURL}" target="_blank" class="text-blue-600 underline">Öffnen</a>` : '' }
+      ],
+      bearbeiten: openFutterkostenBearbeitenModal
+    },
+    // Allgemeine Beiträge/Förderungen UND die auf Tiere verteilten Beiträge in einer Liste
+    beitraege: {
+      titel: 'Beiträge',
+      liste: () => [
+        ...state.beitraege.filter(inJahr).map(b => ({ ...b, _tier: false })),
+        ...state.tiererloese.filter(inJahr).filter(e => e.Art === 'Beitrag').map(e => ({ ...e, Kategorie: 'Tierbeitrag', _tier: true }))
+      ],
+      spalten: [
+        { label: 'Datum', format: r => fmtDate(r.Datum) }, { key: 'Kategorie', label: 'Art' },
+        { label: 'Tier', format: r => { if (!r._tier) return '-'; const t = state.tiere.find(x => x.ID === r.TierID); return t ? (t.Name || t.Ohrmarke) : '-'; } },
+        { label: 'Betrag', format: r => euro(r.Betrag) }, { key: 'Beschreibung', label: 'Beschreibung' }
+      ],
+      bearbeiten: (row, reload) => row._tier ? openTiererloeseBearbeitenModal(row, reload) : openBeitragModal(row, reload)
     },
     erntevermarktung: {
       titel: 'Erntevermarktung', liste: () => state.erntevermarktung.filter(inJahr),
@@ -4091,10 +4398,82 @@ function openFinanzenBarDetail(kategorie) {
   if (!cfg) return;
   openDetailModal(cfg.titel, async (body) => {
     const reload = async () => {
+      // Zuerst die Finanzen-Daten aus dem (bereits nachgeführten) Cache neu einlesen - sonst
+      // bliebe eine gerade gelöschte Zeile in der geöffneten Liste noch stehen.
+      await loadFinanzenSection();
       const rows = [...cfg.liste()].sort((a, b) => new Date(b.Datum) - new Date(a.Datum));
       renderTable(body, cfg.spalten, rows, { onEdit: (row) => cfg.bearbeiten(row, reload) });
     };
     await reload();
+  });
+}
+
+const BEITRAG_KATEGORIEN = ['Betriebsprämie', 'Grünlandbeitrag', 'Bergbauernzuschuss', 'Alpungsbeitrag', 'Sonstiges'];
+
+// Allgemeine Beiträge/Förderungen des Betriebs (nicht tierbezogen)
+function openBeitragModal(initial = {}, reload = null) {
+  const bearbeiten = !!initial.ID;
+  openFormModal({
+    title: bearbeiten ? 'Beitrag bearbeiten' : 'Beitrag / Förderung erfassen',
+    fields: [
+      { key: 'Datum', label: 'Datum', type: 'date', required: true },
+      { key: 'Kategorie', label: 'Art', type: 'select', options: BEITRAG_KATEGORIEN.includes(initial.Kategorie) || !initial.Kategorie ? BEITRAG_KATEGORIEN : [...BEITRAG_KATEGORIEN, initial.Kategorie] },
+      { key: 'Betrag', label: 'Betrag (€)', type: 'number', step: '0.01', required: true },
+      { key: 'Beschreibung', label: 'Beschreibung', help: 'z.B. "Grünlandbeitrag 2026"' }
+    ],
+    initial: bearbeiten ? initial : { Datum: new Date().toLocaleDateString('sv-SE') },
+    onSubmit: async (values) => {
+      const saved = bearbeiten
+        ? await safeCall('beitraege.update', { id: initial.ID, ...values }, 'Aktualisiert.')
+        : await safeCall('beitraege.create', values, 'Beitrag erfasst.');
+      cacheUpsert('beitraege.list', saved);
+      if (reload) await reload();
+      await loadFinanzenSection();
+    },
+    onDelete: bearbeiten ? async () => {
+      await safeCall('beitraege.delete', { id: initial.ID }, 'Gelöscht.');
+      cacheRemove('beitraege.list', initial.ID);
+      if (reload) await reload();
+      await loadFinanzenSection();
+    } : undefined
+  });
+}
+
+// Zukauf-Buchung (Futtermittelkosten) bearbeiten/löschen - der Bestand wird mit nachgeführt
+function openFutterkostenBearbeitenModal(initial, reload) {
+  const eintrag = () => state.futtermittelAlle.find(f => f.ID === initial.FuttermittelID);
+  const einheit = (eintrag() || {}).Einheit || '';
+  openFormModal({
+    title: 'Zukauf bearbeiten',
+    fields: [
+      { key: 'Datum', label: 'Datum', type: 'date', required: true },
+      { key: 'Menge', label: `Menge (${einheit})`, type: 'number', step: '0.1', required: true },
+      { key: 'Betrag', label: 'Kosten gesamt (€)', type: 'number', step: '0.01', required: true },
+      { key: 'Notiz', label: 'Notiz' }
+    ],
+    initial,
+    onSubmit: async (values) => {
+      const f = eintrag();
+      if (!f) throw new Error('Das zugehörige Futtermittel existiert nicht mehr.');
+      const neuerBestand = Number(f.BestandAktuell || 0) - Number(initial.Menge || 0) + Number(values.Menge || 0);
+      if (neuerBestand < 0) throw new Error('Das würde den Bestand negativ machen - bitte Menge prüfen.');
+      const saved = await safeCall('futtermittelbewegungen.update', { id: initial.ID, ...values }, 'Aktualisiert.');
+      invalidateCache('futtermittelbewegungen.list');
+      const bestandSaved = await safeCall('futtermittel.update', { id: f.ID, BestandAktuell: neuerBestand });
+      cacheUpsert('futtermittel.list', bestandSaved);
+      await reload();
+    },
+    onDelete: async () => {
+      const f = eintrag();
+      const neuerBestand = f ? Number(f.BestandAktuell || 0) - Number(initial.Menge || 0) : null;
+      await safeCall('futtermittelbewegungen.delete', { id: initial.ID }, 'Gelöscht.');
+      invalidateCache('futtermittelbewegungen.list');
+      if (f) {
+        const bestandSaved = await safeCall('futtermittel.update', { id: f.ID, BestandAktuell: neuerBestand });
+        cacheUpsert('futtermittel.list', bestandSaved);
+      }
+      await reload();
+    }
   });
 }
 

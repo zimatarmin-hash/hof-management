@@ -269,7 +269,16 @@ create table public.futtermittel_bewegungen (
   -- Ernte entstanden ist - erlaubt gegenseitiges Nachführen bei Löschen/Ändern.
   schnitt_id uuid references public.schnitte(id) on delete set null,
   fruchtfolge_id uuid references public.fruchtfolge(id) on delete set null,
+  -- Kosten eines Zukaufs (Typ 'Zugang (Zukauf)') - Balken "Futtermittelkosten" in den Finanzen
+  betrag numeric, beleg_url text,
   notiz text, erfasst_von text, erfasst_am timestamptz default now()
+);
+
+-- Allgemeine Beiträge/Förderungen (Grünlandbeitrag, Betriebsprämie ...)
+create table public.beitraege (
+  id uuid primary key default gen_random_uuid(),
+  datum date, kategorie text, betrag numeric, beschreibung text,
+  erfasst_von text, erfasst_am timestamptz default now()
 );
 
 create table public.todos (
@@ -338,7 +347,7 @@ declare
     'abfuellungen','flaschenbestand','flaschen_bewegungen','maschinen','betriebsstunden',
     'wartungs_intervalle','maschinen_kosten','allgemeine_kosten','erntevermarktung','tiere',
     'zuchtereignisse','tier_kosten','tier_erloese','tierbestand','tierbestand_bewegungen',
-    'futtermittel','futtermittel_bewegungen','todos','aktivitaets_log'
+    'futtermittel','futtermittel_bewegungen','todos','aktivitaets_log','beitraege'
   ];
 begin
   foreach t in array tables loop

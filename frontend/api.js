@@ -189,7 +189,12 @@ const ENTITIES = {
   futtermittelbewegungen: { table: 'futtermittel_bewegungen', felder: {
     ID: 'id', FuttermittelID: 'futtermittel_id', Datum: 'datum', Typ: 'typ', Menge: 'menge',
     HerkunftFlaecheID: 'herkunft_flaeche_id', SchnittID: 'schnitt_id', FruchtfolgeID: 'fruchtfolge_id',
+    Betrag: 'betrag', BelegURL: 'beleg_url',
     Notiz: 'notiz', ErfasstVon: 'erfasst_von', ErfasstAm: 'erfasst_am'
+  } },
+  beitraege: { table: 'beitraege', felder: {
+    ID: 'id', Datum: 'datum', Kategorie: 'kategorie', Betrag: 'betrag', Beschreibung: 'beschreibung',
+    ErfasstVon: 'erfasst_von', ErfasstAm: 'erfasst_am'
   } },
   todos: { table: 'todos', felder: {
     ID: 'id', Text: 'text', Prioritaet: 'prioritaet', Erledigt: 'erledigt', Status: 'status',
@@ -727,7 +732,7 @@ const Api = {
   },
 
   async uploadFile(file, category) {
-    const KATEGORIE_ORDNER = { tier: 'Tiere', maschine: 'Maschinen', flasche: 'Flaschen' };
+    const KATEGORIE_ORDNER = { tier: 'Tiere', maschine: 'Maschinen', flasche: 'Flaschen', futter: 'Futtermittel' };
     const ordner = KATEGORIE_ORDNER[category] || 'Sonstiges';
     const ext = (file.name.split('.').pop() || 'dat').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'dat';
     const path = `${ordner}/${crypto.randomUUID()}.${ext}`;

@@ -106,6 +106,103 @@
     .dash-tile-sub { font-size: 0.75rem; }
     .dash-tile-preview { font-size: 0.8rem; margin-top: 0.5rem; }
   }
+  /* Safari (iPad/iPhone) gibt Datumsfeldern eine feste Mindestbreite - ohne das ragen
+     sie in schmalen Spalten über den Rand hinaus. */
+  input[type="date"] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
+  .grid > label, .grid > div { min-width: 0; }
+
+  /* ---- Oberfläche V2: Glas-Leiste unten ----
+     Einschalten je Gerät unter Einstellungen -> Darstellung. Dann setzt app.js die
+     Klasse mit-tabbar und die Leiste ersetzt das Seitenmenü. Ohne die Klasse bleibt
+     alles wie bisher (klassische Oberfläche).
+     Ziel: große, eindeutig beschriftete Knöpfe - jeder Knopf hat Symbol UND Text. */
+  #tabbar, #tabSheet, #tabSheetBackdrop, #bereicheStart { display: none; }
+  body.mit-tabbar #mainNav, body.mit-tabbar #btnMenuToggle, body.mit-tabbar #navBackdrop { display: none !important; }
+  body.mit-tabbar #tabbar { display: block; }
+  body.mit-tabbar #bereicheStart { display: grid; }
+  body.mit-tabbar main { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  body.mit-tabbar #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
+  body.mit-tabbar #updateBanner { bottom: calc(120px + env(safe-area-inset-bottom)); }
+  #tabbar {
+    position: fixed; z-index: 1100; left: 50%; transform: translateX(-50%);
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(640px, calc(100% - 16px));
+  }
+  .glas {
+    background: rgba(255, 255, 255, 0.78);
+    -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 12px 32px rgba(20, 83, 45, 0.20), 0 2px 6px rgba(20, 83, 45, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  .tabbar-leiste { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; gap: 4px; border-radius: 28px; padding: 6px; }
+  .tab-knopf {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 72px; border-radius: 22px; color: #374151; font-size: 14px; font-weight: 700; line-height: 1.1;
+    transition: color .2s, background-color .2s, transform .15s; -webkit-tap-highlight-color: transparent;
+  }
+  .tab-knopf svg { width: 28px; height: 28px; stroke-width: 2.2; }
+  .tab-knopf.aktiv { color: #fff; background: linear-gradient(160deg, #166534, #15803d); box-shadow: 0 6px 16px rgba(22, 101, 52, 0.35); }
+  .tab-knopf:active { transform: scale(0.95); }
+  /* Mitte: "Erfassen" - runder Knopf ragt aus der Leiste, Text darunter */
+  .tab-erfassen { color: #166534; }
+  .tab-erfassen .plus-kreis {
+    width: 62px; height: 62px; margin-top: -34px; border-radius: 9999px; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(145deg, #d97706, #f59e0b);
+    box-shadow: 0 10px 22px rgba(217, 119, 6, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    border: 4px solid #fff;
+  }
+  .tab-erfassen .plus-kreis svg { width: 32px; height: 32px; stroke-width: 2.8; transition: transform .25s; }
+  .tab-erfassen.offen .plus-kreis svg { transform: rotate(45deg); }
+  .tab-erfassen.aktiv { background: none; box-shadow: none; color: #b45309; }
+  #tabSheetBackdrop { position: fixed; inset: 0; z-index: 1098; background: rgba(15, 23, 42, 0.35); }
+  #tabSheet {
+    position: fixed; z-index: 1099; left: 50%; transform: translateX(-50%);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px);
+    width: min(640px, calc(100% - 16px)); max-height: calc(100dvh - 190px); overflow-y: auto;
+    border-radius: 28px; padding: 18px;
+  }
+  body.mit-tabbar #tabSheet.offen, body.mit-tabbar #tabSheetBackdrop.offen { display: block; }
+  #tabSheet.offen { animation: sheet-rein .2s ease-out; }
+  @keyframes sheet-rein { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .sheet-frage { font-size: 20px; font-weight: 800; color: #1f2937; margin: 2px 4px 14px; }
+  .sheet-titel { font-size: 15px; font-weight: 700; color: #166534; margin: 4px 4px 8px; }
+  .sheet-gitter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  @media (min-width: 600px) { .sheet-gitter { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .sheet-kachel {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
+    min-height: 104px; padding: 12px 8px; border-radius: 20px; font-size: 16px; font-weight: 700; color: #1f2937; line-height: 1.2;
+    background: #fff; border: 2px solid rgba(22, 101, 52, 0.15); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sheet-kachel:active { background: #dcfce7; transform: scale(0.97); }
+  .sheet-kachel .sk-icon { font-size: 34px; line-height: 1; }
+  .sheet-kachel svg { width: 32px; height: 32px; color: #166534; }
+  .sheet-kachel.aktiv { background: #dcfce7; border-color: #16a34a; color: #166534; }
+  .sheet-schliessen {
+    width: 100%; min-height: 56px; border-radius: 18px; font-size: 17px; font-weight: 700; color: #374151;
+    background: #f3f4f6; border: 2px solid #e5e7eb; display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .sheet-schliessen svg { width: 22px; height: 22px; }
+  /* Start-Seite: alle Bereiche als große Knöpfe - nichts ist versteckt */
+  #bereicheStart { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (min-width: 600px) { #bereicheStart { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .bereich-knopf {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    min-height: 118px; padding: 14px 8px; border-radius: 22px; background: #fff; text-align: center;
+    border: 2px solid #e5e7eb; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    font-size: 17px; font-weight: 700; color: #1f2937; -webkit-tap-highlight-color: transparent;
+  }
+  .bereich-knopf:active { background: #f0fdf4; border-color: #16a34a; transform: scale(0.97); }
+  .bereich-knopf .bk-icon { width: 56px; height: 56px; border-radius: 9999px; background: #dcfce7; color: #166534; display: flex; align-items: center; justify-content: center; }
+  .bereich-knopf .bk-icon svg { width: 30px; height: 30px; }
+  /* Größere Unterreiter (z.B. Imkerei) auf Touch-Geräten */
+  body.mit-tabbar .itab-btn { padding: 14px 18px; font-size: 17px; font-weight: 700; }
+  /* Einstellung "Große Schrift": alles in rem wächst mit */
+  html.schrift-gross { font-size: 18px; }
+  /* Das Seitenmenü (mit der Nutzerliste unten) fehlt in V2 - die Liste steht dann auf der Startseite */
+  #startAktiveNutzer { display: none; }
+  body.mit-tabbar #startAktiveNutzer { display: block; }
 </style>
 </head>
 <body class="bg-gray-50 text-gray-800">
@@ -191,7 +288,9 @@
 
       <!-- DASHBOARD -->
       <section id="section-dashboard" class="app-section space-y-4">
-        <h2 class="text-2xl font-extrabold text-gray-800 tracking-tight flex items-center gap-2"><i data-lucide="layout-dashboard" class="w-6 h-6 text-green-700"></i> Dashboard</h2>
+        <h2 id="titelDashboard" class="text-2xl font-extrabold text-gray-800 tracking-tight flex items-center gap-2"><i data-lucide="layout-dashboard" class="w-6 h-6 text-green-700"></i> Dashboard</h2>
+        <div id="bereicheStart" aria-label="Bereiche"></div>
+        <div id="startAktiveNutzer" class="text-xs text-gray-400 space-y-0.5"></div>
         <div id="dashboardGrid"></div>
         <div id="dashboardWetterCard" class="max-w-md mx-auto"></div>
       </section>
@@ -314,6 +413,7 @@
           <div class="flex gap-2">
             <button id="btnNeuesTier" class="bg-green-700 text-white px-3 py-2 rounded shadow hover:bg-green-800 text-sm">+ Einzeltier</button>
             <button id="btnSammelkosten" class="bg-red-100 text-red-700 px-3 py-2 rounded shadow hover:bg-red-200 text-sm">+ Sammelkosten</button>
+            <button id="btnSammelbeitrag" class="bg-green-100 text-green-700 px-3 py-2 rounded shadow hover:bg-green-200 text-sm">+ Sammelbeitrag</button>
             <button id="btnExportBestandsregister" class="bg-gray-700 text-white px-3 py-2 rounded shadow hover:bg-gray-800 text-sm">⬇️ Bestandsregister (CSV)</button>
           </div>
         </div>
@@ -362,6 +462,14 @@
         </div>
         <div class="bg-white rounded-xl shadow p-4 space-y-3">
           <div class="flex items-center justify-between flex-wrap gap-2">
+            <h3 class="font-semibold">Beiträge &amp; Förderungen (Grünlandbeitrag, Betriebsprämie ...)</h3>
+            <button id="btnNeuerBeitrag" class="bg-green-100 text-green-700 px-3 py-2 rounded text-sm">+ Beitrag erfassen</button>
+          </div>
+          <p class="text-xs text-gray-500">Beiträge für bestimmte Tiere trägst du in der Viehhaltung ein ("+ Sammelbeitrag") - sie zählen im Balken "Beiträge" mit.</p>
+          <div id="beitraegeTable" class="overflow-x-auto"></div>
+        </div>
+        <div class="bg-white rounded-xl shadow p-4 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
             <h3 class="font-semibold">Erntevermarktung (Heu/Silage/Holz/Wein)</h3>
             <div class="flex items-center gap-2 flex-wrap">
               <label class="flex items-center gap-1 text-sm">Kategorie:
@@ -393,6 +501,24 @@
           </div>
           <p class="text-xs text-gray-500">Ein neuer Benutzer kann hier nicht direkt angelegt werden - aus Sicherheitsgründen entsteht das Konto erst, wenn sich die Person selbst einmal mit ihrem Google-Konto anmeldet (Button "Mit Google anmelden" auf dem Anmeldebildschirm). Sie erscheint danach automatisch hier in der Liste mit Status "Gesperrt" - dort dann einfach auf "Bearbeiten" klicken und auf "Aktiv" setzen.</p>
           <div id="usersTable" class="overflow-x-auto"></div>
+        </div>
+        <div class="bg-white rounded-xl shadow p-4 space-y-4 max-w-xl">
+          <h3 class="font-semibold">Darstellung auf diesem Gerät</h3>
+          <div>
+            <div class="text-sm font-medium text-gray-700 mb-2">Oberfläche</div>
+            <div class="grid grid-cols-2 gap-3">
+              <button type="button" data-oberflaeche="v1" class="oberflaeche-btn rounded-xl border-2 py-4 font-bold text-base">Klassisch<span class="block text-xs font-normal text-gray-500">Menü links</span></button>
+              <button type="button" data-oberflaeche="v2" class="oberflaeche-btn rounded-xl border-2 py-4 font-bold text-base">Oberfläche V2<span class="block text-xs font-normal text-gray-500">große Knöpfe, Leiste unten</span></button>
+            </div>
+          </div>
+          <div>
+            <div class="text-sm font-medium text-gray-700 mb-2">Schriftgröße</div>
+            <div class="grid grid-cols-2 gap-3">
+              <button type="button" data-schrift="normal" class="schrift-btn rounded-xl border-2 py-4 font-bold text-base">Normal</button>
+              <button type="button" data-schrift="gross" class="schrift-btn rounded-xl border-2 py-4 font-bold text-xl">Groß</button>
+            </div>
+          </div>
+          <p class="text-sm text-gray-500">Gilt nur für dieses Gerät - jeder kann es für sich einstellen. Die Daten bleiben dieselben.</p>
         </div>
         <div class="bg-white rounded-xl shadow p-4 space-y-3 max-w-2xl">
           <h3 class="font-semibold">Kulturen-Stammdaten</h3>
@@ -431,6 +557,11 @@
     <div id="detailModalBody" class="px-5 py-4 space-y-4 overflow-y-auto"></div>
   </div>
 </dialog>
+
+<!-- Glas-Leiste unten + Auswahlfelder der Oberfläche V2 (Inhalt baut app.js) -->
+<div id="tabSheetBackdrop"></div>
+<div id="tabSheet" class="glas" role="dialog" aria-modal="true"></div>
+<nav id="tabbar" aria-label="Hauptnavigation"><div class="glas tabbar-leiste" id="tabbarLeiste"></div></nav>
 
 <!-- Toast -->
 <div id="toast" class="hidden fixed bottom-4 right-4 max-w-sm bg-gray-900 text-white px-4 py-3 rounded-lg shadow-lg z-50"></div>
