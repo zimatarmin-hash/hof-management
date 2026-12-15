@@ -455,8 +455,8 @@ async function showSection(name) {
 // für die häufigsten Eingaben (Design wie in der Keilhof-App). Leitgedanke: groß,
 // eindeutig, nichts versteckt - jeder Knopf hat Symbol und Text.
 // ============================================================================
-const TABBAR_FEST = ['dashboard', 'flaechen', 'vieh'];   // direkt in der Leiste
-const TABBAR_KURZ = { dashboard: 'Start', flaechen: 'Flächen', vieh: 'Vieh' };
+const TABBAR_FEST = ['dashboard', 'vieh', 'weinbau'];   // direkt in der Leiste: Start, Vieh | Erfassen | Weinbau
+const TABBAR_KURZ = { dashboard: 'Start', vieh: 'Vieh', weinbau: 'Weinbau' };
 let _aktiveSektion = 'dashboard';
 
 // Ohne gespeicherte Wahl gilt V2; wer "Klassisch" wählt, behält das Menü links.
@@ -488,19 +488,69 @@ function tabbarModusSetzen() {
 // Icon eines Menüpunkts aus dem Seitenmenü übernehmen (gleiche Symbole wie dort)
 function navIconHtml(section) {
   if (section === 'dashboard') return '<i data-lucide="house"></i>';
+  if (section === 'todos') return '<i data-lucide="list-checks"></i>';
   const btn = document.querySelector(`#mainNav .nav-btn[data-section="${section}"]`);
   const svg = btn && btn.querySelector('svg');
   return svg ? svg.outerHTML : '';
 }
+// Alle Bereiche der Startseite/des Bereiche-Menüs. "To-Do" hat keinen eigenen Bereich im
+// Seitenmenü (war nur Dashboard-Kachel) und öffnet deshalb die Aufgaben-Übersicht.
 function navBereiche() {
-  return [...document.querySelectorAll('#mainNav .nav-btn')].map(b => ({ section: b.dataset.section, text: b.dataset.section === 'dashboard' ? 'Start' : b.textContent.trim() }));
+  const liste = [...document.querySelectorAll('#mainNav .nav-btn')].map(b => ({ section: b.dataset.section, text: b.dataset.section === 'dashboard' ? 'Start' : b.textContent.trim() }));
+  liste.splice(1, 0, { section: 'todos', text: 'To-Do' });
+  return liste;
 }
 
-function bereichOeffnen(section) {
+async function bereichOeffnen(section) {
   tabSheetSchliessen();
+  if (section === 'todos') { await todosOeffnen(); return; }
   showSection(section);
   document.querySelector('main').scrollTo({ top: 0 });
 }
+
+let _todoFensterOffen = false;
+async function todosOeffnen() {
+  if (_aktiveSektion !== 'dashboard' || !state.dashboardData) await showSection('dashboard');
+  _todoFensterOffen = true;
+  openDashTileDetail('todos');
+}
+// Beim Schließen der Aufgaben-Übersicht die Zahlen auf dem Start-Knopf auffrischen
+detailModal.addEventListener('close', () => {
+  if (_todoFensterOffen && _aktiveSektion === 'dashboard') loadDashboard();
+  _todoFensterOffen = false;
+});
+
+// Startseite (V2): jeder Bereich ist ein großer Knopf; wo es etwas Aktuelles gibt, steht
+// es direkt darauf (Anzahl/Bestand) - das ersetzt die früheren Dashboard-Kacheln.
+function bereicheStartRendern(info = {}) {
+  const start = document.getElementById('bereicheStart');
+  if (!start) return;
+  start.innerHTML = navBereiche().filter(b => b.section !== 'dashboard').map(b => {
+    const i = info[b.section];
+    return `<button type="button" class="bereich-knopf${i && i.alert ? ' bk-alert' : ''}" data-section="${b.section}">
+      <span class="bk-icon">${navIconHtml(b.section)}</span><span class="bk-titel">${b.text}</span>
+      ${i && i.wert ? `<span class="bk-wert">${i.wert}</span>` : ''}${i && i.sub ? `<span class="bk-sub">${i.sub}</span>` : ''}</button>`;
+  }).join('');
+  start.querySelectorAll('.bereich-knopf').forEach(k => k.addEventListener('click', () => bereichOeffnen(k.dataset.section)));
+  lucide.createIcons();
+}
+
+// Schnellerfassung ohne passenden Knopf im Bereich: erst Bereich öffnen, dann das
+// Formular mit Auswahl (welches Futtermittel / welcher Wein) zeigen.
+async function schnellFutterVerbrauch() {
+  await showSection('futtermittel');
+  if (!state.futtermittel.length) { toast('Noch kein Futtermittel angelegt.', true); return; }
+  openFuttermittelBewegungModal(state.futtermittel[0], state.futtermittel);
+}
+async function schnellWeinAustrag() {
+  await showSection('weinbau');
+  const tab = document.querySelector('.wtab-btn[data-wtab="flaschenlager"]');
+  if (tab) tab.click();
+  const liste = (state.flaschenbestand || []).filter(f => Number(f.AnzahlAktuell || 0) > 0);
+  if (!liste.length) { toast('Keine Flaschen im Lager.', true); return; }
+  openFlaschenAustragModal(liste[0], liste);
+}
+const SCHNELL_AKTIONEN = { futterVerbrauch: schnellFutterVerbrauch, weinAustrag: schnellWeinAustrag };
 
 function tabbarAufbauen() {
   const leiste = document.getElementById('tabbarLeiste');
@@ -513,12 +563,8 @@ function tabbarAufbauen() {
     `<button type="button" class="tab-knopf" data-tab="bereiche"><i data-lucide="layout-grid"></i><span>Bereiche</span></button>`,
   ].join('');
 
-  // Startseite: alle Bereiche als große Knöpfe
-  const start = document.getElementById('bereicheStart');
-  start.innerHTML = navBereiche().filter(b => b.section !== 'dashboard').map(b => `
-    <button type="button" class="bereich-knopf" data-section="${b.section}">
-      <span class="bk-icon">${navIconHtml(b.section)}</span><span>${b.text}</span></button>`).join('');
-  start.querySelectorAll('.bereich-knopf').forEach(k => k.addEventListener('click', () => bereichOeffnen(k.dataset.section)));
+  // Startseite: alle Bereiche als große Knöpfe (Zahlen kommen aus loadDashboard)
+  bereicheStartRendern();
 
   lucide.createIcons();
   leiste.querySelectorAll('.tab-knopf[data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -540,6 +586,10 @@ function tabbarMarkieren() {
 // gelten dieselben Abläufe wie beim Tippen im Bereich selbst.
 function schnellErfassenEintraege() {
   return [
+    { gruppe: 'Verbrauch & Austrag', items: [
+      { icon: '🌾', text: 'Futtermittel verbraucht (z.B. Ballen)', aktion: 'futterVerbrauch' },
+      { icon: '🍾', text: 'Wein aus dem Flaschenlager austragen', aktion: 'weinAustrag' },
+    ] },
     { gruppe: 'Vieh', items: [
       { icon: '🐄', text: 'Neues Tier', section: 'vieh', klick: 'btnNeuesTier' },
       { icon: '🧾', text: 'Kosten für mehrere Tiere', section: 'vieh', klick: 'btnSammelkosten' },
@@ -567,11 +617,12 @@ function tabSheetUmschalten(art) {
     sheet.innerHTML = `<div class="sheet-frage">Was möchtest du eintragen?</div>` + schnellErfassenEintraege().map(g => `
       <div class="sheet-titel">${g.gruppe}</div>
       <div class="sheet-gitter">${g.items.map(i => `
-        <button type="button" class="sheet-kachel" data-section="${i.section}" data-klick="${i.klick}">
+        <button type="button" class="sheet-kachel" data-section="${i.section || ''}" data-klick="${i.klick || ''}" data-aktion="${i.aktion || ''}">
           <span class="sk-icon">${i.icon}</span><span>${i.text}</span></button>`).join('')}
       </div>`).join('') + schliessen;
     sheet.querySelectorAll('.sheet-kachel').forEach(k => k.addEventListener('click', async () => {
       tabSheetSchliessen();
+      if (k.dataset.aktion) { await SCHNELL_AKTIONEN[k.dataset.aktion](); return; }
       await showSection(k.dataset.section);
       const ziel = document.getElementById(k.dataset.klick);
       if (ziel) ziel.click();
@@ -1138,6 +1189,22 @@ async function loadDashboard() {
   }
 
   document.getElementById('dashboardGrid').innerHTML = tiles.join('');
+
+  // V2-Startseite: dieselben Kennzahlen direkt auf den Bereichs-Knöpfen (statt eigener Kacheln)
+  const futterKnapp = futtermittelAktiv.filter(f => f.MindestBestand && Number(f.BestandAktuell || 0) < Number(f.MindestBestand));
+  const kellerLiter = fassMitInhalt.reduce((s, t) => s + Number(t.AktuellerInhaltLiter || 0), 0);
+  const kellerFlaschen = flaschenbestandAktiv.reduce((s, f) => s + Number(f.AnzahlAktuell || 0), 0);
+  const haGesamt = flaechenAktiv.reduce((s, f) => s + Number(f.FlaecheHa || 0), 0);
+  bereicheStartRendern({
+    todos: { wert: `${todosOffenAnzahl} offen`, sub: todos.length ? `${todosErledigtAnzahl} erledigt` : 'keine Aufgaben' },
+    flaechen: { wert: `${haGesamt.toFixed(2)} ha`, sub: anstehend.length ? `${anstehend.length} Arbeit${anstehend.length === 1 ? '' : 'en'} offen` : `${flaechenAktiv.length} Parzelle${flaechenAktiv.length === 1 ? '' : 'n'}` },
+    fuhrpark: alarme.length ? { wert: `${alarme.length} Wartung${alarme.length === 1 ? '' : 'en'}`, sub: 'fällig/bald fällig', alert: true } : { wert: `${state.maschinen.length} Maschine${state.maschinen.length === 1 ? '' : 'n'}`, sub: 'alles in Ordnung' },
+    vieh: { wert: `${tiereLebend.length} Tier${tiereLebend.length === 1 ? '' : 'e'}`, sub: 'lebend' },
+    futtermittel: futtermittelAktiv.length
+      ? { wert: `${futtermittelAktiv.length} Sorte${futtermittelAktiv.length === 1 ? '' : 'n'}`, sub: futterKnapp.length ? `${futterKnapp.length} knapp ⚠️` : 'Bestand ok', alert: futterKnapp.length > 0 }
+      : undefined,
+    weinbau: (kellerLiter || kellerFlaschen) ? { wert: `${kellerLiter.toFixed(0)} l`, sub: `${kellerFlaschen} Flasche${kellerFlaschen === 1 ? '' : 'n'}` } : undefined
+  });
 
   // ---- Wetter: eigene, größere/zentrierte Karte oberhalb des Kachelrasters (statt Teil
   // davon) - Platzhalter, wird gleich unten asynchron befüllt (externe API). Ein Klick
@@ -3252,16 +3319,27 @@ function openFuttermittelModal(initial = {}) {
   });
 }
 
-function openFuttermittelBewegungModal(bestand) {
+// Mit "auswahl" (Liste aller Futtermittel) erscheint oben eine Auswahl - so geht es aus
+// der Schnellerfassung ("Futtermittel verbraucht"), ohne erst die Karte suchen zu müssen.
+function openFuttermittelBewegungModal(bestandVorgabe, auswahl) {
+  const bestandVon = (values) => auswahl ? auswahl.find(f => f.ID === values.FuttermittelID) : bestandVorgabe;
+  const bestandKopf = bestandVorgabe;
   openFormModal({
-    title: `Verbrauch/Verkauf/Zugang: ${bestand.Bezeichnung} (${Number(bestand.BestandAktuell || 0).toFixed(1)} ${bestand.Einheit || ''} vorhanden)`,
+    title: auswahl ? 'Futtermittel verbraucht' : `Verbrauch/Verkauf/Zugang: ${bestandKopf.Bezeichnung} (${Number(bestandKopf.BestandAktuell || 0).toFixed(1)} ${bestandKopf.Einheit || ''} vorhanden)`,
     fields: [
+      ...(auswahl ? [{
+        key: 'FuttermittelID', label: 'Futtermittel', type: 'select', required: true,
+        options: auswahl.map(f => ({ value: f.ID, label: `${f.Bezeichnung} – ${Number(f.BestandAktuell || 0).toFixed(1)} ${f.Einheit || ''} vorhanden` }))
+      }] : []),
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Typ', label: 'Typ', type: 'select', options: ['Verfüttert', 'Verkauft', 'Verlust', 'Zugang (Manuell)'], required: true },
-      { key: 'Menge', label: `Menge (${bestand.Einheit || ''})`, type: 'number', step: '0.1', required: true },
+      { key: 'Menge', label: auswahl ? 'Menge (in der Einheit des Futtermittels, z.B. Ballen)' : `Menge (${bestandKopf.Einheit || ''})`, type: 'number', step: '0.1', required: true },
       { key: 'Notiz', label: 'Notiz' }
     ],
+    initial: { Datum: new Date().toLocaleDateString('sv-SE') },
     onSubmit: async (values) => {
+      const bestand = bestandVon(values);
+      if (!bestand) throw new Error('Bitte ein Futtermittel auswählen.');
       const istZugang = values.Typ === 'Zugang (Manuell)';
       const delta = istZugang ? Number(values.Menge) : -Number(values.Menge);
       if (!istZugang && Number(values.Menge) > Number(bestand.BestandAktuell || 0)) {
@@ -3632,17 +3710,26 @@ function openFlaschenbestandModal(initial = {}) {
   });
 }
 
-function openFlaschenAustragModal(bestand) {
+// Mit "auswahl" (Liste der Flaschenbestände) erscheint oben eine Auswahl - so geht es aus
+// der Schnellerfassung ("Wein austragen"), ohne erst die Karte suchen zu müssen.
+function openFlaschenAustragModal(bestandVorgabe, auswahl) {
   openFormModal({
-    title: `Austragen: ${bestand.Bezeichnung} (${bestand.AnzahlAktuell} Flaschen vorhanden)`,
+    title: auswahl ? 'Wein aus dem Flaschenlager austragen' : `Austragen: ${bestandVorgabe.Bezeichnung} (${bestandVorgabe.AnzahlAktuell} Flaschen vorhanden)`,
     fields: [
+      ...(auswahl ? [{
+        key: 'FlaschenbestandID', label: 'Wein', type: 'select', required: true,
+        options: auswahl.map(f => ({ value: f.ID, label: `${f.Bezeichnung}${f.Jahrgang ? ' ' + f.Jahrgang : ''} – ${f.AnzahlAktuell} Flaschen` }))
+      }] : []),
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Typ', label: 'Typ', type: 'select', options: ['Eigenbedarf', 'Verkauf'], required: true },
       { key: 'Anzahl', label: 'Anzahl Flaschen', type: 'number', required: true },
       { key: 'Erloes', label: 'Erlös (€, nur bei Verkauf)', type: 'number', step: '0.01' },
       { key: 'Notiz', label: 'Notiz' }
     ],
+    initial: { Datum: new Date().toLocaleDateString('sv-SE') },
     onSubmit: async (values) => {
+      const bestand = auswahl ? auswahl.find(f => f.ID === values.FlaschenbestandID) : bestandVorgabe;
+      if (!bestand) throw new Error('Bitte einen Wein auswählen.');
       if (Number(values.Anzahl) > Number(bestand.AnzahlAktuell || 0)) {
         toast('Anzahl übersteigt den aktuellen Bestand.', true);
         return;

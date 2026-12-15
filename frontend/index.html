@@ -196,6 +196,15 @@
   .bereich-knopf:active { background: #f0fdf4; border-color: #16a34a; transform: scale(0.97); }
   .bereich-knopf .bk-icon { width: 56px; height: 56px; border-radius: 9999px; background: #dcfce7; color: #166534; display: flex; align-items: center; justify-content: center; }
   .bereich-knopf .bk-icon svg { width: 30px; height: 30px; }
+  .bereich-knopf { gap: 4px; min-height: 140px; }
+  .bereich-knopf .bk-icon { margin-bottom: 6px; }
+  .bereich-knopf .bk-wert { font-size: 15px; font-weight: 800; color: #166534; line-height: 1.2; }
+  .bereich-knopf .bk-sub { font-size: 12px; font-weight: 600; color: #6b7280; line-height: 1.2; }
+  .bereich-knopf.bk-alert { border-color: #fca5a5; background: #fef2f2; }
+  .bereich-knopf.bk-alert .bk-wert, .bereich-knopf.bk-alert .bk-sub { color: #b91c1c; }
+  .bereich-knopf.bk-alert .bk-icon { background: #fee2e2; color: #b91c1c; }
+  /* V2: Die Kennzahlen stehen auf den Bereichs-Knöpfen - die alten Dashboard-Kacheln entfallen (Wetter bleibt) */
+  body.mit-tabbar #dashboardGrid { display: none; }
   /* Größere Unterreiter (z.B. Imkerei) auf Touch-Geräten */
   body.mit-tabbar .itab-btn { padding: 14px 18px; font-size: 17px; font-weight: 700; }
   /* Einstellung "Große Schrift": alles in rem wächst mit */
@@ -290,9 +299,9 @@
       <section id="section-dashboard" class="app-section space-y-4">
         <h2 id="titelDashboard" class="text-2xl font-extrabold text-gray-800 tracking-tight flex items-center gap-2"><i data-lucide="layout-dashboard" class="w-6 h-6 text-green-700"></i> Dashboard</h2>
         <div id="bereicheStart" aria-label="Bereiche"></div>
-        <div id="startAktiveNutzer" class="text-xs text-gray-400 space-y-0.5"></div>
         <div id="dashboardGrid"></div>
         <div id="dashboardWetterCard" class="max-w-md mx-auto"></div>
+        <div id="startAktiveNutzer" class="text-xs text-gray-400 space-y-0.5"></div>
       </section>
 
       <!-- FLÄCHEN -->
