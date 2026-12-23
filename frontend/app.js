@@ -4099,6 +4099,14 @@ function openAbfuellungModal(tank) {
 // ============================================================================
 const ERNTEVERMARKTUNG_KATEGORIEN = ['Heuballen', 'Siloballen', 'Silomais', 'Brennholz', 'Stammholz', 'Trauben', 'Wein', 'Sonstiges'];
 
+// Der Erntevermarktungs-Balken in den Finanzen wird nach Verkaufsart farblich unterteilt.
+// Alles, was in keine der Gruppen passt, erscheint als "Sonstiger Verkauf".
+const VERKAUFSARTEN = [
+  { label: 'Futterverkauf', farbe: 'bg-yellow-400', kategorien: ['Heuballen', 'Siloballen', 'Silomais'] },
+  { label: 'Holzverkauf', farbe: 'bg-amber-800', kategorien: ['Brennholz', 'Stammholz'] },
+  { label: 'Weinverkauf', farbe: 'bg-purple-600', kategorien: ['Wein', 'Trauben'] }
+];
+
 function jahrVon(datum) {
   const d = new Date(datum);
   return isNaN(d) ? null : d.getFullYear();
@@ -4200,15 +4208,28 @@ function renderFinanzen() {
   if (mitAnschaffung) bars.push(['Maschinen-Anschaffungen', anschaffungSumme, 'bg-red-700', 'anschaffungen']);
   bars.push(['Tiererlöse', sum(tierErloeseOhneBeitrag), 'bg-green-500', 'tiererloese']);
   bars.push(['Beiträge', beitraegeSumme, 'bg-emerald-500', 'beitraege']);
-  bars.push(['Erntevermarktung', sum(erntevermarktungJahr, 'Erloes'), 'bg-green-400', 'erntevermarktung']);
+  const verkaufSegmente = VERKAUFSARTEN.map(a => ({ label: a.label, farbe: a.farbe, wert: sum(erntevermarktungJahr.filter(r => a.kategorien.includes(r.Kategorie)), 'Erloes') }));
+  const sonstigerVerkauf = sum(erntevermarktungJahr.filter(r => !VERKAUFSARTEN.some(a => a.kategorien.includes(r.Kategorie))), 'Erloes');
+  if (sonstigerVerkauf) verkaufSegmente.push({ label: 'Sonstiger Verkauf', farbe: 'bg-gray-400', wert: sonstigerVerkauf });
+  bars.push(['Erntevermarktung', sum(erntevermarktungJahr, 'Erloes'), 'bg-green-400', 'erntevermarktung', verkaufSegmente]);
 
   const max = Math.max(...bars.map(b => b[1]), 1);
   // Jeder Balken ist anklickbar - zeigt die volle, bearbeitbare Liste der Einzelposten,
   // damit nachvollziehbar ist, was konkret in diese Summe einfließt.
-  document.getElementById('finanzenBars').innerHTML = bars.map(([label, val, color, kategorie]) => `
+  // Unterteilte Balken (segmente): ein Farbabschnitt je Art, darunter die Legende mit Beträgen
+  const balkenFuellung = (val, color, segmente) => {
+    const breite = `width:${(val / max * 100).toFixed(1)}%`;
+    if (!segmente) return `<div class="${color} h-3 rounded" style="${breite}"></div>`;
+    return `<div class="flex h-3 rounded overflow-hidden" style="${breite}">${segmente.filter(s => s.wert > 0).map(s =>
+      `<div class="${s.farbe} h-3" style="width:${(s.wert / val * 100).toFixed(2)}%" title="${s.label}: ${euro(s.wert)}"></div>`).join('')}</div>`;
+  };
+  const legende = segmente => `<div class="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-xs text-gray-600">${segmente.map(s =>
+    `<span class="flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-sm ${s.farbe}"></span>${s.label}: <b>${euro(s.wert)}</b></span>`).join('')}</div>`;
+  document.getElementById('finanzenBars').innerHTML = bars.map(([label, val, color, kategorie, segmente]) => `
     <div class="cursor-pointer hover:opacity-75" data-finanzen-bar="${kategorie}" title="Klicken für Einzelposten">
       <div class="flex justify-between text-sm mb-1"><span>${label}</span><span>${euro(val)}</span></div>
-      <div class="w-full bg-gray-100 rounded h-3"><div class="${color} h-3 rounded" style="width:${(val / max * 100).toFixed(1)}%"></div></div>
+      <div class="w-full bg-gray-100 rounded h-3">${balkenFuellung(val, color, segmente)}</div>
+      ${segmente ? legende(segmente) : ''}
     </div>`).join('') + `<div class="pt-2 font-bold">Saldo ${jahr}: ${euro(erloeseGesamt - kostenGesamt)}</div>`;
   document.getElementById('finanzenBars').querySelectorAll('[data-finanzen-bar]').forEach(el => {
     el.onclick = () => openFinanzenBarDetail(el.dataset.finanzenBar);
