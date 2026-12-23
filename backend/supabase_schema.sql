@@ -269,10 +269,15 @@ create table public.futtermittel_bewegungen (
   -- Ernte entstanden ist - erlaubt gegenseitiges Nachführen bei Löschen/Ändern.
   schnitt_id uuid references public.schnitte(id) on delete set null,
   fruchtfolge_id uuid references public.fruchtfolge(id) on delete set null,
-  -- Kosten eines Zukaufs (Typ 'Zugang (Zukauf)') - Balken "Futtermittelkosten" in den Finanzen
+  -- Kosten eines Zukaufs (Typ 'Zugang (Zukauf)') bzw. Erlös eines Verkaufs (Typ 'Verkauft')
   betrag numeric, beleg_url text,
   notiz text, erfasst_von text, erfasst_am timestamptz default now()
 );
+
+-- Verknüpfung Futtermittel-Verkauf -> Finanzen (erst hier möglich, weil die Tabelle oben
+-- nach "erntevermarktung" angelegt wird)
+alter table public.erntevermarktung
+  add column futtermittelbewegung_id uuid references public.futtermittel_bewegungen(id) on delete set null;
 
 -- Allgemeine Beiträge/Förderungen (Grünlandbeitrag, Betriebsprämie ...)
 create table public.beitraege (

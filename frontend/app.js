@@ -3319,6 +3319,35 @@ function openFuttermittelModal(initial = {}) {
   });
 }
 
+// ---- Verkauf von Futtermitteln -> Finanzen (wie beim Weinverkauf) ----
+const FUTTER_VERKAUF = 'Verkauft';
+// Kategorie in der Erntevermarktung je Futtermittel-Art; alles Übrige läuft als "Futtermittel"
+const FUTTER_VERKAUF_KATEGORIE = { Heu: 'Heuballen', Grummet: 'Heuballen', Silage: 'Siloballen', Silomais: 'Silomais' };
+
+// Hält den Finanzen-Eintrag zu einer Verkaufs-Buchung aktuell: legt ihn an, ändert ihn oder
+// entfernt ihn (values = null beim Löschen der Buchung). Der Erlös steht in values.Betrag.
+async function syncFutterErloes(bewegungId, bestand, values) {
+  invalidateCache('erntevermarktung.list');
+  const verknuepft = (await cachedList('erntevermarktung.list')).find(e => e.FuttermittelbewegungID === bewegungId);
+  if (values && values.Typ === FUTTER_VERKAUF && Number(values.Betrag) > 0) {
+    const eintrag = {
+      Datum: values.Datum, Menge: values.Menge, Erloes: values.Betrag,
+      Beschreibung: `Verkauf ${bestand.Bezeichnung}` + (values.Notiz ? ` — ${values.Notiz}` : '')
+    };
+    if (verknuepft) {
+      await safeCall('erntevermarktung.update', { id: verknuepft.ID, ...eintrag }, 'Finanzen-Eintrag aktualisiert.');
+    } else {
+      await safeCall('erntevermarktung.create', {
+        ...eintrag, Kategorie: FUTTER_VERKAUF_KATEGORIE[bestand.Kategorie] || 'Futtermittel',
+        Einheit: bestand.Einheit, FuttermittelbewegungID: bewegungId
+      }, 'Erlös in Finanzen erfasst.');
+    }
+  } else if (verknuepft) {
+    await safeCall('erntevermarktung.delete', { id: verknuepft.ID }, 'Zugehöriger Finanzen-Eintrag entfernt.');
+  }
+  invalidateCache('erntevermarktung.list');
+}
+
 // Mit "auswahl" (Liste aller Futtermittel) erscheint oben eine Auswahl - so geht es aus
 // der Schnellerfassung ("Futtermittel verbraucht"), ohne erst die Karte suchen zu müssen.
 function openFuttermittelBewegungModal(bestandVorgabe, auswahl) {
@@ -3334,6 +3363,7 @@ function openFuttermittelBewegungModal(bestandVorgabe, auswahl) {
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Typ', label: 'Typ', type: 'select', options: ['Verfüttert', 'Verkauft', 'Verlust', 'Zugang (Manuell)'], required: true },
       { key: 'Menge', label: auswahl ? 'Menge (in der Einheit des Futtermittels, z.B. Ballen)' : `Menge (${bestandKopf.Einheit || ''})`, type: 'number', step: '0.1', required: true },
+      { key: 'Betrag', label: 'Erlös (€, nur bei Verkauf)', type: 'number', step: '0.01' },
       { key: 'Notiz', label: 'Notiz' }
     ],
     initial: { Datum: new Date().toLocaleDateString('sv-SE') },
@@ -3346,10 +3376,20 @@ function openFuttermittelBewegungModal(bestandVorgabe, auswahl) {
         toast('Menge übersteigt den aktuellen Bestand.', true);
         return;
       }
-      await safeCall('futtermittelbewegungen.create', { FuttermittelID: bestand.ID, ...values }, 'Bewegung erfasst.');
+      if (values.Typ !== FUTTER_VERKAUF) values.Betrag = '';
+      const bewegung = await safeCall('futtermittelbewegungen.create', { FuttermittelID: bestand.ID, ...values }, 'Bewegung erfasst.');
       invalidateCache('futtermittelbewegungen.list');
       const saved = await safeCall('futtermittel.update', { id: bestand.ID, BestandAktuell: Number(bestand.BestandAktuell || 0) + delta });
       cacheUpsert('futtermittel.list', saved);
+      if (Number(values.Betrag) > 0) {
+        // Buchung und Bestand sind schon gespeichert - ein Fehler hier darf das Fenster nicht
+        // offen lassen, sonst würde erneutes Speichern doppelt buchen.
+        try {
+          await syncFutterErloes(bewegung.ID, bestand, values);
+        } catch (e) {
+          toast('Bestand gebucht, aber der Erlös kam nicht in die Finanzen: ' + e.message, true);
+        }
+      }
       await loadFuttermittelSection();
     }
   });
@@ -3450,6 +3490,7 @@ function openFuttermittelVerlauf(bestand) {
           { key: 'Typ', label: 'Typ' },
           { label: 'Menge', format: r => `${r.Menge} ${bestand.Einheit || ''}` },
           { label: 'Kosten', format: r => r.Typ === FUTTER_ZUKAUF && r.Betrag !== '' ? euro(r.Betrag) : '' },
+          { label: 'Erlös', format: r => r.Typ === FUTTER_VERKAUF && Number(r.Betrag) > 0 ? euro(r.Betrag) : '' },
           { key: 'Notiz', label: 'Notiz' },
           { label: 'Beleg', format: r => r.BelegURL ? `<a href="${r.BelegURL}" target="_blank" class="text-blue-600 underline">Öffnen</a>` : '' }
         ],
@@ -3459,6 +3500,8 @@ function openFuttermittelVerlauf(bestand) {
           onDelete: async (row) => {
             const aktuellerBestand = state.futtermittel.find(f => f.ID === bestand.ID) || bestand;
             const neuerBestand = Number(aktuellerBestand.BestandAktuell || 0) - futtermittelbewegungVorzeichen(row.Typ) * Number(row.Menge || 0);
+            // Vor dem Löschen der Buchung, sonst ginge die Verknüpfung zum Finanzen-Eintrag verloren
+            if (row.Typ === FUTTER_VERKAUF) await syncFutterErloes(row.ID, bestand, null);
             await safeCall('futtermittelbewegungen.delete', { id: row.ID }, 'Gelöscht.');
             invalidateCache('futtermittelbewegungen.list');
             const saved = await safeCall('futtermittel.update', { id: bestand.ID, BestandAktuell: neuerBestand });
@@ -3481,7 +3524,7 @@ function openFuttermittelBewegungBearbeitenModal(bestand, initial, reload) {
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Typ', label: 'Typ', type: 'select', options: ['Verfüttert', 'Verkauft', 'Verlust', 'Zugang (Manuell)', 'Zugang (Ernte)', FUTTER_ZUKAUF], required: true },
       { key: 'Menge', label: `Menge (${bestand.Einheit || ''})`, type: 'number', step: '0.1', required: true },
-      { key: 'Betrag', label: 'Kosten (€, nur bei Zukauf)', type: 'number', step: '0.01' },
+      { key: 'Betrag', label: 'Betrag (€): Kosten bei Zukauf, Erlös bei Verkauf', type: 'number', step: '0.01' },
       { key: 'Notiz', label: 'Notiz' }
     ],
     initial,
@@ -3494,11 +3537,13 @@ function openFuttermittelBewegungBearbeitenModal(bestand, initial, reload) {
         toast('Das würde den Bestand negativ machen - bitte Menge prüfen.', true);
         return;
       }
+      if (values.Typ !== FUTTER_VERKAUF && values.Typ !== FUTTER_ZUKAUF) values.Betrag = '';
       const saved = await safeCall('futtermittelbewegungen.update', { id: initial.ID, ...values }, 'Aktualisiert.');
       invalidateCache('futtermittelbewegungen.list');
       const bestandSaved = await safeCall('futtermittel.update', { id: bestand.ID, BestandAktuell: neuerBestand });
       cacheUpsert('futtermittel.list', bestandSaved);
       bestand.BestandAktuell = bestandSaved.BestandAktuell;
+      if (initial.Typ === FUTTER_VERKAUF || values.Typ === FUTTER_VERKAUF) await syncFutterErloes(initial.ID, bestand, values);
 
       // Bei einer aus Schnitt/Fruchtfolge entstandenen Buchung die geänderte Menge auf der
       // Karte nachziehen, statt dass beide Seiten auseinanderlaufen.
@@ -4097,12 +4142,12 @@ function openAbfuellungModal(tank) {
 // ============================================================================
 // FINANZEN
 // ============================================================================
-const ERNTEVERMARKTUNG_KATEGORIEN = ['Heuballen', 'Siloballen', 'Silomais', 'Brennholz', 'Stammholz', 'Trauben', 'Wein', 'Sonstiges'];
+const ERNTEVERMARKTUNG_KATEGORIEN = ['Heuballen', 'Siloballen', 'Silomais', 'Futtermittel', 'Brennholz', 'Stammholz', 'Trauben', 'Wein', 'Sonstiges'];
 
 // Der Erntevermarktungs-Balken in den Finanzen wird nach Verkaufsart farblich unterteilt.
 // Alles, was in keine der Gruppen passt, erscheint als "Sonstiger Verkauf".
 const VERKAUFSARTEN = [
-  { label: 'Futterverkauf', farbe: 'bg-yellow-400', kategorien: ['Heuballen', 'Siloballen', 'Silomais'] },
+  { label: 'Futterverkauf', farbe: 'bg-yellow-400', kategorien: ['Heuballen', 'Siloballen', 'Silomais', 'Futtermittel'] },
   { label: 'Holzverkauf', farbe: 'bg-amber-800', kategorien: ['Brennholz', 'Stammholz'] },
   { label: 'Weinverkauf', farbe: 'bg-purple-600', kategorien: ['Wein', 'Trauben'] }
 ];
@@ -4392,7 +4437,7 @@ function openErntevermarktungBearbeitenModal(initial, reload) {
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Kategorie', label: 'Kategorie', type: 'select', options: ERNTEVERMARKTUNG_KATEGORIEN },
       { key: 'Menge', label: 'Menge', type: 'number', step: '0.1' },
-      { key: 'Einheit', label: 'Einheit', type: 'select', options: ['Ballen', 'Tonnen', 'Festmeter', 'Raummeter', 'kg', 'Liter'] },
+      { key: 'Einheit', label: 'Einheit', type: 'select', options: ['Ballen', 'Tonnen', 'Festmeter', 'Raummeter', 'kg', 'Liter', 'Flaschen'] },
       { key: 'Erloes', label: 'Erlös (€)', type: 'number', step: '0.01', required: true },
       { key: 'Beschreibung', label: 'Beschreibung' }
     ],
@@ -4613,7 +4658,7 @@ function openErntevermarktungModal() {
       { key: 'Datum', label: 'Datum', type: 'date', required: true },
       { key: 'Kategorie', label: 'Kategorie', type: 'select', options: ERNTEVERMARKTUNG_KATEGORIEN },
       { key: 'Menge', label: 'Menge', type: 'number', step: '0.1' },
-      { key: 'Einheit', label: 'Einheit', type: 'select', options: ['Ballen', 'Tonnen', 'Festmeter', 'Raummeter', 'kg', 'Liter'] },
+      { key: 'Einheit', label: 'Einheit', type: 'select', options: ['Ballen', 'Tonnen', 'Festmeter', 'Raummeter', 'kg', 'Liter', 'Flaschen'] },
       { key: 'Erloes', label: 'Erlös (€)', type: 'number', step: '0.01', required: true },
       { key: 'Beschreibung', label: 'Beschreibung' }
     ],
